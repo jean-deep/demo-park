@@ -1,0 +1,1156 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>parking.OS - EXTREME Simulator Sandbox</title>
+    <script async src="https://unpkg.com/es-module-shims@1.6.3/dist/es-module-shims.js"></script>
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/",
+                "lil-gui": "https://unpkg.com/lil-gui@0.19.1/dist/lil-gui.esm.min.js"
+            }
+        }
+    </script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&family=Rajdhani:wght@500;700&display=swap');
+
+        :root {
+            --bg-color: #050914;
+            --brand: #00d2ff;
+            --brand-glow: rgba(0, 210, 255, 0.4);
+            --accent: #ff0055;
+            --accent-glow: rgba(255, 0, 85, 0.4);
+            --success: #00ffaa;
+            --panel-bg: rgba(10, 15, 30, 0.65);
+            --panel-border: rgba(0, 210, 255, 0.2);
+            --text-main: #e2f1f8;
+            --text-muted: #5e738c;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; user-select: none; }
+        body { background-color: var(--bg-color); color: var(--text-main); font-family: 'Rajdhani', sans-serif; overflow: hidden; width: 100vw; height: 100vh; }
+        input, select, textarea, button { font-family: inherit; }
+
+        #canvas-container { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 1; }
+
+        #ui-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none; }
+
+        .glass-panel { background: var(--panel-bg); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid var(--panel-border); border-radius: 8px; box-shadow: 0 8px 32px rgba(0,0,0,0.5), inset 0 0 15px rgba(0, 210, 255, 0.05); pointer-events: auto; }
+
+        header { display: flex; justify-content: space-between; align-items: center; padding: 12px 20px; flex-wrap: wrap; gap: 10px; }
+        .header-left { display: flex; align-items: center; gap: 15px; flex-wrap: wrap; }
+        .logo { font-family: 'Orbitron', sans-serif; font-size: 1.3rem; font-weight: 700; color: var(--text-main); text-shadow: 0 0 10px var(--brand-glow); letter-spacing: 2px; white-space: nowrap; }
+        .logo span { color: var(--brand); }
+        .top-controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+
+        /* PROJECT / SANDBOX SELECTOR */
+        .project-info { display: flex; align-items: center; gap: 8px; position: relative; }
+        .project-name-input { background: rgba(0,0,0,0.4); border: 1px solid var(--panel-border); color: var(--brand); font-family: 'Orbitron', sans-serif; font-size: 0.85rem; padding: 6px 10px; border-radius: 4px; width: 180px; letter-spacing: 1px; }
+        .project-name-input:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 8px var(--brand-glow); }
+        .sandbox-btn { background: rgba(0,0,0,0.5); border: 1px solid var(--panel-border); color: var(--text-main); padding: 6px 12px; border-radius: 4px; font-size: 0.85rem; cursor: pointer; white-space: nowrap; }
+        .sandbox-btn:hover { border-color: var(--brand); }
+
+        /* CUSTOM SANDBOX DROPDOWN */
+        .sandbox-dropdown { display: none; position: absolute; top: 100%; left: 0; min-width: 320px; z-index: 100; padding: 10px; flex-direction: column; gap: 6px; margin-top: 5px; max-height: 400px; overflow-y: auto; }
+        .sandbox-dropdown.open { display: flex; }
+        .sb-item { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 4px; background: rgba(0,0,0,0.3); cursor: pointer; transition: 0.2s; border: 1px solid transparent; }
+        .sb-item:hover { background: rgba(0, 210, 255, 0.1); border-color: var(--panel-border); }
+        .sb-item.active { border-color: var(--brand); background: rgba(0, 210, 255, 0.15); }
+        .sb-item-info { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+        .sb-item-name { font-weight: 700; font-size: 0.9rem; color: var(--text-main); }
+        .sb-item-dates { font-size: 0.65rem; color: var(--text-muted); }
+        .sb-item-actions { display: flex; gap: 4px; }
+        .sb-item-actions button { background: none; border: 1px solid var(--panel-border); color: var(--text-muted); padding: 3px 6px; border-radius: 3px; cursor: pointer; font-size: 0.7rem; }
+        .sb-item-actions button:hover { color: var(--brand); border-color: var(--brand); }
+
+        .btn-mode { padding: 10px 20px; font-size: 1.1rem; font-weight: 700; cursor: pointer; border-radius: 4px; transition: all 0.3s ease; text-transform: uppercase; letter-spacing: 1px; }
+        .btn-build { background: rgba(0, 210, 255, 0.1); border: 1px solid var(--brand); color: var(--brand); }
+        .btn-build.active { background: var(--brand); color: #000; box-shadow: 0 0 15px var(--brand-glow); }
+        .btn-sim { background: rgba(0, 255, 170, 0.1); border: 1px solid var(--success); color: var(--success); }
+        .btn-sim.active { background: var(--success); color: #000; box-shadow: 0 0 15px rgba(0, 255, 170, 0.4); }
+
+        .toolbar { position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; padding: 8px; transition: opacity 0.3s, transform 0.3s; flex-wrap: wrap; justify-content: center; max-width: 90vw; }
+        .toolbar.hidden { opacity: 0; pointer-events: none; transform: translate(-50%, 20px); }
+
+        .tool-btn { background: rgba(255, 255, 255, 0.05); border: 1px solid transparent; padding: 8px 10px; border-radius: 6px; cursor: pointer; color: var(--text-main); transition: all 0.2s; display: flex; flex-direction: column; align-items: center; justify-content: center; width: 75px; }
+        .tool-btn:hover { background: rgba(255, 255, 255, 0.1); border-color: rgba(255,255,255,0.3); }
+        .tool-btn.active { background: rgba(0, 210, 255, 0.2); border-color: var(--brand); box-shadow: 0 0 10px var(--brand-glow); }
+        .tool-icon { font-size: 1.5rem; margin-bottom: 5px; }
+        .tool-label { font-size: 0.65rem; text-transform: uppercase; letter-spacing: 1px; }
+
+        /* DRAGGABLE PANELS */
+        .draggable-panel { position: absolute; min-width: 200px; min-height: 100px; resize: both; overflow: hidden; }
+        .panel-header { cursor: grab; padding: 8px 12px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--panel-border); user-select: none; }
+        .panel-header:active { cursor: grabbing; }
+        .panel-body { padding: 12px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--brand) transparent; flex: 1; display: flex; flex-direction: column; gap: 10px; }
+
+        /* INSPECTOR PANEL */
+        .inspector { top: 80px; right: 15px; width: 290px; max-height: calc(100vh - 100px); display: none; flex-direction: column; pointer-events: auto; }
+        .inspector.active { display: flex; }
+        .inspector-title { font-family: 'Orbitron', sans-serif; color: var(--brand); font-size: 0.95rem; white-space: nowrap; }
+        .inspector-row { display: flex; justify-content: space-between; align-items: center; font-size: 0.85rem; }
+        .inspector-row span.val { color: var(--brand); font-family: monospace; font-size: 0.8rem; }
+
+        /* SENSOR LINKING */
+        .link-section { background: rgba(0,0,0,0.3); border: 1px solid var(--panel-border); border-radius: 4px; padding: 8px; }
+        .link-section label { font-size: 0.75rem; color: var(--brand); text-transform: uppercase; letter-spacing: 1px; display: block; margin-bottom: 4px; }
+        .link-select { width: 100%; background: rgba(0,0,0,0.5); border: 1px solid var(--panel-border); color: var(--text-main); padding: 5px; border-radius: 3px; font-size: 0.8rem; }
+        .link-select option { background: #0a0f1e; }
+        .rule-select { width: 100%; background: rgba(0,0,0,0.5); border: 1px solid var(--panel-border); color: var(--text-main); padding: 5px; border-radius: 3px; font-size: 0.8rem; margin-top: 4px; }
+        .rule-select option { background: #0a0f1e; }
+        
+        .sys-btn { background: rgba(0,0,0,0.5); border: 1px solid var(--panel-border); color: white; padding: 8px; cursor: pointer; border-radius: 4px; font-family: 'Rajdhani'; transition: 0.2s; text-transform: uppercase; flex: 1; text-align: center; }
+        .sys-btn:hover { background: var(--brand); color: #000; }
+        .sys-btn.danger { border-color: var(--accent); }
+        .sys-btn.danger:hover { background: var(--accent); color: #fff; }
+        .btn-group { display: flex; gap: 10px; width: 100%; }
+
+        /* SIMULATION UI PANEL */
+        #sim-panel { top: 80px; left: 15px; width: 290px; max-height: calc(100vh - 100px); display: none; flex-direction: column; pointer-events: auto; }
+        #sim-panel.active { display: flex; }
+        
+        .sensor-panel { display: flex; justify-content: space-between; margin-top: 10px; background: rgba(0,0,0,0.5); padding: 10px; border-radius: 6px;}
+        .sensor-item { display: flex; flex-direction: column; align-items: center; gap: 5px; }
+        .sensor-light { width: 15px; height: 15px; border-radius: 50%; background: #334155; box-shadow: 0 0 5px #000; }
+        .sensor-light.active { background: var(--success); box-shadow: 0 0 15px var(--success); }
+        .sensor-light.active-b { background: var(--accent); box-shadow: 0 0 15px var(--accent); }
+        .sensor-item span { font-size: 0.7rem; color: #94a3b8; }
+
+        /* NOTIFICATIONS */
+        #log-panel { bottom: 15px; left: 15px; width: min(380px, calc(100vw - 30px)); height: 140px; display: flex; flex-direction: column; pointer-events: auto; }
+        #log-panel .panel-body { font-family: monospace; font-size: 0.72rem; gap: 3px; padding: 6px; }
+        .log-entry { opacity: 0; animation: fadeIn 0.3s forwards; }
+        .log-info { color: var(--text-main); }
+        .log-sys { color: var(--brand); }
+        .log-warn { color: #f59e0b; }
+        @keyframes fadeIn { to { opacity: 1; } }
+
+        /* RESPONSIVE */
+        @media (max-width: 900px) {
+            header { padding: 10px 15px; }
+            .logo { font-size: 1rem; }
+            .btn-mode { padding: 7px 12px; font-size: 0.9rem; }
+            .inspector, #sim-panel { width: min(280px, calc(100vw - 30px)); }
+            .tool-btn { width: 60px; padding: 6px; }
+            .tool-icon { font-size: 1.2rem; }
+            .tool-label { font-size: 0.55rem; }
+            .project-name-input { width: 130px; font-size: 0.75rem; }
+        }
+        @media (max-width: 600px) {
+            .project-info { flex-wrap: wrap; }
+            .inspector, #sim-panel { width: calc(100vw - 30px); left: 15px; right: 15px; }
+            .toolbar { gap: 5px; padding: 5px; }
+            .tool-btn { width: 50px; padding: 4px; }
+        }
+
+        #crosshair { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 20px; height: 20px; border: 1px solid rgba(255,255,255,0.2); border-radius: 50%; pointer-events: none; display: flex; justify-content: center; align-items: center; }
+        #crosshair::after { content: ''; width: 2px; height: 2px; background: var(--brand); border-radius: 50%; }
+
+        .note-area { width: 100%; min-height: 50px; background: rgba(0,0,0,0.5); border: 1px solid var(--panel-border); color: var(--text-main); font-family: 'Rajdhani', sans-serif; font-size: 0.85rem; padding: 8px; border-radius: 4px; resize: vertical; }
+        .note-area:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 8px var(--brand-glow); }
+        .note-area::placeholder { color: var(--text-muted); }
+
+        .transform-mode-btns { display: flex; gap: 5px; width: 100%; }
+        .transform-mode-btns .sys-btn.active-mode { background: var(--brand); color: #000; }
+
+        .file-input-hidden { display: none; }
+    </style>
+</head>
+<body>
+
+    <div id="canvas-container"></div>
+    <div id="crosshair"></div>
+
+    <div id="ui-layer">
+        <header class="glass-panel" style="position:absolute;top:10px;left:10px;right:10px;z-index:10;pointer-events:auto;">
+            <div class="header-left">
+                <div class="logo">parking<span>.OS</span></div>
+                <div class="project-info">
+                    <input type="text" class="project-name-input" id="project-name" value="Mi Proyecto" placeholder="Nombre del proyecto" oninput="APP.setProjectName(this.value)">
+                    <button class="sandbox-btn" id="sandbox-toggle" onclick="APP.toggleSandboxMenu()">▾ Sandbox 1</button>
+                    <div class="sandbox-dropdown glass-panel" id="sandbox-dropdown"></div>
+                </div>
+            </div>
+            <div class="top-controls">
+                <button class="sys-btn" onclick="APP.saveProject()" style="padding:6px 10px; flex:none;" title="Guardar">💾</button>
+                <button class="sys-btn" onclick="document.getElementById('load-file').click()" style="padding:6px 10px; flex:none;" title="Cargar">📂</button>
+                <input type="file" id="load-file" class="file-input-hidden" accept=".json" onchange="APP.loadProject(event)">
+                <button id="mode-build" class="btn-mode btn-build active">Construcción</button>
+                <button id="mode-sim" class="btn-mode btn-sim">Simulación</button>
+            </div>
+        </header>
+
+        <div id="log-panel" class="glass-panel draggable-panel">
+            <div class="panel-header"><span style="font-size:0.75rem;color:var(--brand);font-family:Orbitron;">CONSOLA</span></div>
+            <div class="panel-body" id="log-body"></div>
+        </div>
+
+        <div class="inspector glass-panel draggable-panel" id="inspector">
+            <div class="panel-header"><span class="inspector-title" id="inst-title">INSPECTOR</span></div>
+            <div class="panel-body">
+                <div class="inspector-row"><span>Estado:</span> <span class="val" id="inst-val">--</span></div>
+                <div class="inspector-row"><span>Posición:</span> <span class="val" id="inst-pos">--</span></div>
+
+                <div style="font-size:0.7rem; color:var(--brand); text-transform:uppercase; letter-spacing:1px;">Transformar:</div>
+                <div class="transform-mode-btns" id="transform-btns">
+                    <button class="sys-btn active-mode" onclick="APP.setTransformMode('translate')">Mover</button>
+                    <button class="sys-btn" onclick="APP.setTransformMode('rotate')">Girar</button>
+                </div>
+                <button class="sys-btn" onclick="APP.rotateSelected90()" style="margin-top:3px;">↻ Rotar 90°</button>
+
+                <!-- SENSOR LINKING (only visible for sensors) -->
+                <div id="sensor-link-section" class="link-section" style="display:none;">
+                    <label>Vincular a dispositivo:</label>
+                    <select class="link-select" id="link-device" onchange="APP.linkSensorToDevice(this.value)"><option value="">— Ninguno —</option></select>
+                    <label style="margin-top:6px;">Regla al detectar:</label>
+                    <select class="rule-select" id="link-rule" onchange="APP.setSensorRule(this.value)">
+                        <option value="open">Abrir barrera</option>
+                        <option value="close">Cerrar barrera</option>
+                        <option value="toggle">Alternar barrera</option>
+                    </select>
+                </div>
+
+                <div style="font-size:0.7rem; color:var(--brand); text-transform:uppercase; letter-spacing:1px; margin-top:6px;">Nota:</div>
+                <textarea class="note-area" id="inst-note" placeholder="Escribe una nota..." oninput="APP.updateNote(this.value)"></textarea>
+                
+                <div class="btn-group" id="barrier-controls">
+                    <button class="sys-btn" onclick="APP.forceBarrier(true)">FORZAR ABRIR</button>
+                    <button class="sys-btn danger" onclick="APP.forceBarrier(false)">FORZAR CERRAR</button>
+                </div>
+                <div class="btn-group">
+                    <button class="sys-btn danger" style="border-color:var(--accent)" onclick="APP.deleteSelected()">ELIMINAR</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="sim-panel" class="glass-panel draggable-panel">
+            <div class="panel-header"><span class="inspector-title">PANEL SIM</span></div>
+            <div class="panel-body">
+                <div style="font-size:0.75rem; color:var(--brand);">CÁMARAS:</div>
+                <div class="btn-group">
+                    <button class="sys-btn" onclick="APP.setCamera('orbit')">ÓRBITA</button>
+                    <button class="sys-btn" onclick="APP.setCamera('cctv')">CCTV</button>
+                </div>
+                <div style="font-size:0.75rem; color:var(--brand); margin-top:6px;">TRÁFICO:</div>
+                <input type="range" id="sim-speed" min="0.1" max="3.0" step="0.1" value="1.0" style="width:100%; cursor:pointer;">
+                <div style="font-size:0.6rem; text-align:center; color:var(--text-muted); letter-spacing:1px;">VELOCIDAD</div>
+                <div style="font-size:0.75rem; color:var(--brand); margin-top:6px;">PARKING Y SPAWN:</div>
+                <input type="range" id="sim-park-time" min="10" max="300" step="10" value="60" style="width:100%; cursor:pointer;">
+                <div style="font-size:0.6rem; text-align:center; color:var(--text-muted); letter-spacing:1px; margin-bottom: 6px;">TIEMPO MÁX PARKING</div>
+                <button class="sys-btn" onclick="APP.spawnCar()" style="background:rgba(0,210,255,0.2);">🚘 Aparecer Vehículo</button>
+                <button class="sys-btn" id="btn-auto-traffic" onclick="APP.toggleAuto()" style="background:rgba(0,255,170,0.2); border-color:var(--success); color:var(--success);">⏯️ Auto: OFF</button>
+                <button class="sys-btn danger" onclick="APP.resetSim()">🔄 Limpiar</button>
+                <div class="sensor-panel">
+                    <div class="sensor-item"><div class="sensor-light" id="hud-sensA"></div><span>LOOP A</span></div>
+                    <div class="sensor-item"><div class="sensor-light" id="hud-barr" style="background:#ffcc00"></div><span>BARRIER</span></div>
+                    <div class="sensor-item"><div class="sensor-light" id="hud-sensB"></div><span>LOOP B</span></div>
+                </div>
+            </div>
+        </div>
+
+        <div id="smart-builder-panel" class="glass-panel draggable-panel" style="top: 15px; right: 280px; width: 220px;">
+            <div class="panel-header"><span class="inspector-title">CREADOR INTELIGENTE</span></div>
+            <div class="panel-body">
+                <div style="font-size:0.75rem; color:var(--brand); margin-bottom:10px;">AUTO-PARKING</div>
+                <label style="font-size:0.8rem;">Cantidad de Puestos:</label>
+                <input type="number" id="smart-park-amount" value="10" min="1" max="1000" style="width:100%; margin:5px 0 10px 0; background:var(--panel-bg); border:1px solid var(--panel-border); color:white; padding:5px; border-radius:4px; outline:none;">
+                <button class="sys-btn" onclick="APP.generateSmartParking()" style="background:var(--brand); color:#000;">⚡ Generar Puestos</button>
+            </div>
+        </div>
+
+        <div class="toolbar glass-panel" id="toolbar">
+            <div class="tool-btn" data-tool="select"><div class="tool-icon">🔲</div><div class="tool-label">Seleccionar</div></div>
+            <div class="tool-btn active" data-tool="road"><div class="tool-icon">🛣️</div><div class="tool-label">Canal</div></div>
+            <div class="tool-btn" data-tool="entry"><div class="tool-icon">🟩</div><div class="tool-label">Entrada</div></div>
+            <div class="tool-btn" data-tool="exit"><div class="tool-icon">🟥</div><div class="tool-label">Salida</div></div>
+            <div class="tool-btn" data-tool="parking"><div class="tool-icon">🅿️</div><div class="tool-label">Espacio</div></div>
+            <div class="tool-btn" data-tool="barrier"><div class="tool-icon">🚧</div><div class="tool-label">Barrera</div></div>
+            <div class="tool-btn" data-tool="ticket"><div class="tool-icon">🎫</div><div class="tool-label">Ticketera</div></div>
+            <div class="tool-btn" data-tool="sensorA"><div class="tool-icon">🟢</div><div class="tool-label">Sens A</div></div>
+            <div class="tool-btn" data-tool="sensorB"><div class="tool-icon">🔴</div><div class="tool-label">Sens B</div></div>
+            <div class="tool-btn" data-tool="vehicle"><div class="tool-icon">🚘</div><div class="tool-label">Auto</div></div>
+            <div class="tool-btn" data-tool="delete"><div class="tool-icon">🗑️</div><div class="tool-label">Borrar</div></div>
+        </div>
+    </div>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { MapControls } from 'three/addons/controls/MapControls.js';
+        import { TransformControls } from 'three/addons/controls/TransformControls.js';
+
+        // --- CONFIG ---
+        const CONFIG = {
+            gridSize: 10,
+            colors: {
+                bg: 0x050914, grid: 0x0f1b2e, road: 0x112233, parking: 0x221133,
+                entry: 0x004422, exit: 0x440022,
+                brand: 0x00d2ff, accent: 0xff0055, success: 0x00ffaa,
+                carBody: 0x00d2ff, carWindow: 0x050914, barrier: 0xffaa00,
+                sensorA: 0x00ffaa, sensorB: 0xff0055
+            }
+        };
+
+        const STATE = { mode: 'build', currentTool: 'road', selectedObject: null, autoTraffic: false, timeScale: 1.0, activeCamera: 'orbit', maxParkTime: 60, spawnTimer: 0, selectedArea: new Set(), selectIntent: 'add' };
+
+        // --- PROJECT / SANDBOX DATA ---
+        const PROJECT = {
+            name: 'Mi Proyecto',
+            sandboxes: [ { name: 'Sandbox 1', data: null, createdAt: new Date().toISOString(), modifiedAt: new Date().toISOString() } ],
+            activeSandboxIndex: 0
+        };
+        function fmtDate(iso) { if(!iso) return '—'; const d = new Date(iso); return d.toLocaleDateString('es-ES',{day:'2-digit',month:'short',year:'numeric'}) + ' ' + d.toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'}); }
+        function refreshSandboxDropdown() {
+            const btn = document.getElementById('sandbox-toggle');
+            const sb = PROJECT.sandboxes[PROJECT.activeSandboxIndex];
+            btn.textContent = '▾ ' + (sb ? sb.name : 'Sandbox');
+            // Rebuild custom dropdown
+            const dd = document.getElementById('sandbox-dropdown');
+            dd.innerHTML = '';
+            PROJECT.sandboxes.forEach((sb, i) => {
+                const item = document.createElement('div'); item.className = 'sb-item' + (i === PROJECT.activeSandboxIndex ? ' active' : '');
+                item.innerHTML = `<div class='sb-item-info'><div class='sb-item-name'>${sb.name}</div><div class='sb-item-dates'>Creado: ${fmtDate(sb.createdAt)} · Modif: ${fmtDate(sb.modifiedAt)}</div></div><div class='sb-item-actions'><button onclick="event.stopPropagation();APP.renameSandbox(${i})" title='Renombrar'>✏️</button><button onclick="event.stopPropagation();APP.deleteSandbox(${i})" title='Eliminar'>🗑️</button></div>`;
+                item.addEventListener('click', () => { APP.switchSandbox(i); document.getElementById('sandbox-dropdown').classList.remove('open'); });
+                dd.appendChild(item);
+            });
+            // Add new button
+            const addBtn = document.createElement('button'); addBtn.className='sys-btn'; addBtn.style.marginTop='4px'; addBtn.textContent='＋ Nuevo Sandbox';
+            addBtn.onclick = () => { APP.addSandbox(); document.getElementById('sandbox-dropdown').classList.remove('open'); };
+            dd.appendChild(addBtn);
+        }
+        function serializeSandboxState() {
+            const data = { grid: [], barriers: [], tickets: [], sensors: [], vehicles: [] };
+            for (let [id, c] of MapGrid) data.grid.push({ x: c.x, y: c.y, type: c.type });
+            for (let b of Barriers) data.barriers.push({ x: b.x, y: b.y, rotY: b.group.rotation.y, note: b.note, px: b.group.position.x, pz: b.group.position.z });
+            for (let t of Ticketeras) data.tickets.push({ x: t.x, y: t.y, rotY: t.group.rotation.y, note: t.note, px: t.group.position.x, pz: t.group.position.z });
+            for (let s of Sensors) data.sensors.push({ x: s.x, y: s.y, isA: s.isA, rotY: s.group.rotation.y, note: s.note, px: s.group.position.x, pz: s.group.position.z, linkedDeviceId: s.linkedDeviceId||null, rule: s.rule||'open' });
+            for (let v of Vehicles) data.vehicles.push({ x: v.x, y: v.y, rotY: v.group.rotation.y, note: v.note, px: v.group.position.x, pz: v.group.position.z });
+            return data;
+        }
+        refreshSandboxDropdown();
+
+        // --- DRAGGABLE PANELS ---
+        function makeDraggable(panel) {
+            const hdr = panel.querySelector('.panel-header'); if(!hdr) return;
+            let ox, oy, sx, sy;
+            hdr.addEventListener('pointerdown', (e) => {
+                if(e.target.tagName === 'BUTTON' || e.target.tagName === 'INPUT') return;
+                ox = e.clientX; oy = e.clientY;
+                const r = panel.getBoundingClientRect(); sx = r.left; sy = r.top;
+                const move = (ev) => {
+                    let nx = sx + ev.clientX - ox; let ny = sy + ev.clientY - oy;
+                    // Clamp to viewport, prevent going under header
+                    const headerH = document.querySelector('header').getBoundingClientRect().bottom + 5;
+                    ny = Math.max(headerH, Math.min(window.innerHeight - 40, ny));
+                    nx = Math.max(0, Math.min(window.innerWidth - 60, nx));
+                    panel.style.left = nx + 'px'; panel.style.top = ny + 'px';
+                    panel.style.right = 'auto'; panel.style.bottom = 'auto';
+                };
+                const up = () => { document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); };
+                document.addEventListener('pointermove', move); document.addEventListener('pointerup', up);
+            });
+        }
+        document.querySelectorAll('.draggable-panel').forEach(makeDraggable);
+        const DOM = {
+            btnBuild: document.getElementById('mode-build'), btnSim: document.getElementById('mode-sim'),
+            toolbar: document.getElementById('toolbar'), toolBtns: document.querySelectorAll('.tool-btn'),
+            logPanel: document.getElementById('log-body'), inspector: document.getElementById('inspector'),
+            simPanel: document.getElementById('sim-panel'),
+            ledA: document.getElementById('hud-sensA'), ledB: document.getElementById('hud-sensB'), ledBarr: document.getElementById('hud-barr')
+        };
+
+        function log(msg, type="info") {
+            const el = document.createElement('div');
+            el.className = `log-entry log-${type}`;
+            const time = new Date().toLocaleTimeString('es-ES', {hour12: false});
+            el.textContent = `[${time}] ${msg}`;
+            DOM.logPanel.prepend(el);
+            if (DOM.logPanel.children.length > 50) DOM.logPanel.lastChild.remove();
+        }
+
+        // --- CORE DATA ---
+        const MapGrid = new Map();
+        class Cell {
+            constructor(x, y, type) {
+                this.x = x; this.y = y; this.type = type;
+                this.mesh = null; this.logicObj = null;
+            }
+            get id() { return `${this.x},${this.y}`; }
+        }
+
+        const Vehicles = []; const Barriers = []; const Ticketeras = []; const Sensors = [];
+        let transformControl;
+        let selectionBox;
+
+        // --- THREE.JS SETUP ---
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene(); scene.background = new THREE.Color(CONFIG.colors.bg); scene.fog = new THREE.FogExp2(CONFIG.colors.bg, 0.003);
+        
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 1, 2000); camera.position.set(0, 150, 150);
+        const cctvCamera = new THREE.OrthographicCamera(-150, 150, 150, -150, 1, 1000); cctvCamera.position.set(100, 200, 100); cctvCamera.lookAt(100, 0, 100);
+        
+        const renderer = new THREE.WebGLRenderer({ antialias: true }); renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2)); renderer.shadowMap.enabled = true; container.appendChild(renderer.domElement);
+
+        const controls = new MapControls(camera, renderer.domElement);
+        controls.enableDamping = true; controls.dampingFactor = 0.05; controls.maxPolarAngle = Math.PI / 2.2; controls.minDistance = 20; controls.maxDistance = 600;
+
+        const ambient = new THREE.AmbientLight(0xffffff, 0.4); scene.add(ambient);
+        const dirLight = new THREE.DirectionalLight(0xaaccff, 1); dirLight.position.set(100, 200, 50); dirLight.castShadow = true;
+        dirLight.shadow.mapSize.width = 2048; dirLight.shadow.mapSize.height = 2048; scene.add(dirLight);
+
+        const gridHelper = new THREE.GridHelper(2000, 2000 / CONFIG.gridSize, CONFIG.colors.grid, CONFIG.colors.grid); gridHelper.position.y = -0.1; scene.add(gridHelper);
+
+        const rayPlane = new THREE.Mesh(new THREE.PlaneGeometry(2000, 2000).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ visible: false })); scene.add(rayPlane);
+        const placementCursor = new THREE.Mesh(new THREE.PlaneGeometry(CONFIG.gridSize, CONFIG.gridSize).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: CONFIG.colors.brand, transparent: true, opacity: 0.3, depthTest: false }));
+        placementCursor.position.y = 0.5; scene.add(placementCursor);
+
+        const raycaster = new THREE.Raycaster(); const mouse = new THREE.Vector2(); let gridX = 0, gridY = 0;
+        let isPointerDown = false; let pointerDownPos = null;
+
+        selectionBox = new THREE.BoxHelper(placementCursor, 0xffff00);
+        selectionBox.visible = false;
+        scene.add(selectionBox);
+
+        transformControl = new TransformControls(camera, renderer.domElement);
+        transformControl.addEventListener('dragging-changed', (e) => { controls.enabled = !e.value; });
+        scene.add(transformControl);
+
+        // --- ASSET CLASSES ---
+        function markMeshesForInteraction(group, ref) {
+            group.traverse(child => {
+                if (child.isMesh && child !== selectionBox && child !== placementCursor) {
+                    child.userData = { isInteractable: true, ref: ref };
+                }
+            });
+        }
+
+        class BarrierObj {
+            constructor(x, y, rotY = 0) {
+                this.x = x; this.y = y; this.isOpen = false; this.angle = 0; this.note = ''; this._uid = Math.random().toString(36).substr(2,6);
+                this.group = new THREE.Group(); this.group.position.set(x * CONFIG.gridSize + CONFIG.gridSize/2, 0, y * CONFIG.gridSize + CONFIG.gridSize/2);
+                this.group.rotation.y = rotY;
+                
+                const house = new THREE.Mesh(new THREE.BoxGeometry(2,4,2), new THREE.MeshStandardMaterial({color:0x334455}));
+                house.position.set(-CONFIG.gridSize/2+1, 2, 0); house.castShadow = true;
+                
+                this.pivot = new THREE.Group(); this.pivot.position.set(0, 1.5, 0); house.add(this.pivot);
+                this.arm = new THREE.Mesh(new THREE.BoxGeometry(CONFIG.gridSize-2, 0.4, 0.2), new THREE.MeshStandardMaterial({color:CONFIG.colors.barrier}));
+                this.arm.position.set((CONFIG.gridSize-2)/2, 0, 0); this.arm.castShadow = true; this.pivot.add(this.arm);
+                
+                this.group.add(house); markMeshesForInteraction(this.group, this);
+                scene.add(this.group); Barriers.push(this);
+            }
+            open() { this.isOpen = true; log(`Barrera [${this.x},${this.y}] ABIERTA`); }
+            close() { this.isOpen = false; log(`Barrera [${this.x},${this.y}] CERRADA`); }
+            update() { this.angle += ((this.isOpen ? -Math.PI/2 : 0) - this.angle) * 0.1; this.pivot.rotation.z = this.angle; }
+            destroy() { scene.remove(this.group); Barriers.splice(Barriers.indexOf(this), 1); if(STATE.selectedObject === this) selectObj(null); }
+            get wPos() { return this.group.position; }
+        }
+
+        class TicketMachineObj {
+            constructor(x, y, rotY = 0) {
+                this.x = x; this.y = y; this.active = false; this.note = ''; this._uid = Math.random().toString(36).substr(2,6);
+                this.group = new THREE.Group(); this.group.position.set(x * CONFIG.gridSize + CONFIG.gridSize/2, 0, y * CONFIG.gridSize + CONFIG.gridSize/2);
+                this.group.rotation.y = rotY;
+                
+                const m = new THREE.Mesh(new THREE.BoxGeometry(2.5, 5, 2.5), new THREE.MeshStandardMaterial({color:0x2288cc}));
+                m.position.set(-CONFIG.gridSize/2+1.5, 2.5, 0); m.castShadow = true; this.group.add(m);
+                
+                markMeshesForInteraction(this.group, this);
+                scene.add(this.group); Ticketeras.push(this);
+            }
+            destroy() { scene.remove(this.group); Ticketeras.splice(Ticketeras.indexOf(this), 1); if(STATE.selectedObject === this) selectObj(null); }
+            get wPos() { return this.group.position; }
+        }
+
+        class SensorObj {
+            constructor(x, y, isA, rotY = 0) {
+                this.x = x; this.y = y; this.isA = isA; this.active = false; this.note = ''; this._uid = Math.random().toString(36).substr(2,6);
+                this.linkedDeviceId = null; this.rule = 'open'; // rule: open | close | toggle
+                this.group = new THREE.Group(); this.group.position.set(x * CONFIG.gridSize + CONFIG.gridSize/2, 0.2, y * CONFIG.gridSize + CONFIG.gridSize/2);
+                this.group.rotation.y = rotY;
+                
+                this.mesh = new THREE.Mesh(new THREE.RingGeometry(2, 3, 32).rotateX(-Math.PI/2), new THREE.MeshBasicMaterial({color:0x555555, side:THREE.DoubleSide}));
+                this.group.add(this.mesh); markMeshesForInteraction(this.group, this);
+                scene.add(this.group); Sensors.push(this);
+            }
+            update() { this.mesh.material.color.setHex(this.active ? (this.isA ? CONFIG.colors.sensorA : CONFIG.colors.sensorB) : 0x555555); }
+            destroy() { scene.remove(this.group); Sensors.splice(Sensors.indexOf(this), 1); if(STATE.selectedObject === this) selectObj(null); }
+            get wPos() { return this.group.position; }
+        }
+
+        class Vehicle {
+            constructor(x, y, rotY = 0) {
+                this.x = x; this.y = y; this.note = '';
+                this.wPos = new THREE.Vector3(x * CONFIG.gridSize + CONFIG.gridSize/2, 0, y * CONFIG.gridSize + CONFIG.gridSize/2);
+                this.group = new THREE.Group(); this.group.position.copy(this.wPos);
+                this.group.rotation.y = rotY;
+                
+                const body = new THREE.Mesh(new THREE.BoxGeometry(4, 2, 7), new THREE.MeshStandardMaterial({color:CONFIG.colors.carBody})); body.position.y = 1.5;
+                const top = new THREE.Mesh(new THREE.BoxGeometry(3.5, 1.5, 4), new THREE.MeshStandardMaterial({color:CONFIG.colors.carWindow})); top.position.set(0, 3, -0.5);
+                this.group.add(body, top); markMeshesForInteraction(this.group, this);
+                
+                scene.add(this.group); Vehicles.push(this);
+                
+                this.state = 'IDLE'; this.path = []; this.speed = 0.35; this.targetPos = null;
+                this.waitForTicketTimer = 0; this.parkTimer = 0; this.intent = null; this.parkingDest = null;
+            }
+
+            setPath(pathNodes) { this.path = pathNodes; this.state = 'PATHING'; this.popNextTarget(); }
+            popNextTarget() {
+                if (this.path.length > 0) {
+                    const next = this.path.shift();
+                    this.targetPos = new THREE.Vector3(next.x * CONFIG.gridSize + CONFIG.gridSize/2, 0, next.y * CONFIG.gridSize + CONFIG.gridSize/2);
+                    this.x = next.x; this.y = next.y;
+                } else {
+                    this.targetPos = null;
+                    const c = MapGrid.get(`${this.x},${this.y}`);
+                    if (c && c.type === 'parking' && this.intent === 'park') {
+                        this.state = 'PARKED';
+                        this.parkTimer = Math.max(60, Math.random() * STATE.maxParkTime * 60); // frame-based random park time
+                    } else if (c && c.type === 'exit') {
+                        log(`Vehículo salió en [${this.x},${this.y}]`);
+                        this.destroy();
+                    } else {
+                        this.state = 'IDLE';
+                        this.parkingDest = null;
+                    }
+                }
+            }
+
+            update() {
+                if (STATE.mode !== 'sim') return;
+
+                // SANDBOX PHYSICS / INTERACTION
+                let blockedByBarrier = null;
+                for (let b of Barriers) {
+                    if (this.wPos.distanceTo(b.wPos) < CONFIG.gridSize * 0.8 && !b.isOpen) blockedByBarrier = b;
+                }
+
+                // Ticket machine interaction logic
+                if (this.state === 'PATHING' && blockedByBarrier) {
+                    // Try to find a nearby ticket machine
+                    let nearTk = Ticketeras.find(t => this.wPos.distanceTo(t.wPos) < CONFIG.gridSize);
+                    if (nearTk) {
+                        this.state = 'TICKET_WAIT';
+                        this.waitForTicketTimer = 60; // frames
+                        nearTk.active = true;
+                    } else {
+                        // Just stop if no ticket machine
+                        this.state = 'STOPPED';
+                    }
+                } else if (this.state === 'TICKET_WAIT') {
+                    this.waitForTicketTimer--;
+                    if (this.waitForTicketTimer <= 0) {
+                        // Open the barrier ahead
+                        if (blockedByBarrier) blockedByBarrier.open();
+                        this.state = 'PATHING';
+                    }
+                } else if (this.state === 'STOPPED' && !blockedByBarrier) {
+                    this.state = 'PATHING'; // path clear
+                }
+
+                if (this.state === 'PATHING' && this.targetPos) {
+                    const dir = new THREE.Vector3().subVectors(this.targetPos, this.wPos);
+                    if (dir.length() < this.speed * STATE.timeScale) {
+                        this.wPos.copy(this.targetPos); this.popNextTarget();
+                    } else {
+                        dir.normalize(); this.wPos.add(dir.multiplyScalar(this.speed * STATE.timeScale));
+                        this.group.rotation.y = Math.atan2(dir.x, dir.z);
+                    }
+                    this.group.position.copy(this.wPos);
+                }
+
+                if (this.state === 'PARKED') {
+                    this.parkTimer -= STATE.timeScale;
+                    if (this.parkTimer <= 0) {
+                        this.state = 'IDLE'; // ready to move
+                        this.intent = 'exit';
+                        this.parkingDest = null;
+                    }
+                }
+
+                // Brain Auto V3 logic
+                if (STATE.autoTraffic && this.state === 'IDLE') {
+                    if(Math.random() < 0.05) {
+                        this.x = Math.floor(this.wPos.x / CONFIG.gridSize); this.y = Math.floor(this.wPos.z / CONFIG.gridSize);
+                        const cId = `${this.x},${this.y}`;
+                        const c = MapGrid.get(cId);
+
+                        if (this.intent === 'exit' || (c && c.type === 'parking' && !this.intent)) {
+                            // Find exit
+                            let exits = Array.from(MapGrid.values()).filter(cc => cc.type === 'exit');
+                            if(exits.length > 0) {
+                                let tgt = exits[Math.floor(Math.random() * exits.length)];
+                                const p = calcPath(this.x, this.y, tgt.x, tgt.y);
+                                if(p) { this.intent = 'exit'; this.setPath(p); }
+                            } else {
+                                // wander if no exit
+                                const tgt = findRandomCell('road');
+                                if (tgt) { const p = calcPath(this.x, this.y, tgt.x, tgt.y); if(p) this.setPath(p); }
+                            }
+                        } else {
+                            // Find parking
+                            let availableParkings = Array.from(MapGrid.values()).filter(cc => cc.type === 'parking');
+                            availableParkings = availableParkings.filter(p => !Vehicles.some(v => v.parkingDest === p.id || (v.state === 'PARKED' && v.x === p.x && v.y === p.y)));
+                            if (availableParkings.length > 0) {
+                                let tgt = availableParkings[Math.floor(Math.random() * availableParkings.length)];
+                                const p = calcPath(this.x, this.y, tgt.x, tgt.y); 
+                                if (p) { this.intent = 'park'; this.parkingDest = tgt.id; this.setPath(p); }
+                            } else {
+                                // wander if parking full
+                                const tgt = findRandomCell('road');
+                                if (tgt) { const p = calcPath(this.x, this.y, tgt.x, tgt.y); if(p) this.setPath(p); }
+                            }
+                        }
+                    }
+                }
+            }
+            destroy() { scene.remove(this.group); if(STATE.selectedObject === this) selectObj(null); Vehicles.splice(Vehicles.indexOf(this), 1); }
+        }
+
+        function createFloorMesh(x, y, type) {
+            const geo = new THREE.PlaneGeometry(CONFIG.gridSize * 0.95, CONFIG.gridSize * 0.95).rotateX(-Math.PI / 2);
+            let col = CONFIG.colors.road, rough = 0.8, emissive = CONFIG.colors.brand, emInt = 0.1;
+            if (type === 'parking') { col = CONFIG.colors.parking; emInt = 0; }
+            if (type === 'entry') { col = CONFIG.colors.entry; emissive = 0x00ffaa; emInt = 0.2; }
+            if (type === 'exit') { col = CONFIG.colors.exit; emissive = 0xff0055; emInt = 0.2; }
+            
+            const mat = new THREE.MeshStandardMaterial({ color: col, roughness: rough, emissive: emissive, emissiveIntensity: emInt });
+            const mesh = new THREE.Mesh(geo, mat);
+            mesh.position.set(x * CONFIG.gridSize + CONFIG.gridSize/2, 0.1, y * CONFIG.gridSize + CONFIG.gridSize/2);
+            
+            // Add lines for parking
+            if (type === 'parking') {
+                const grp = new THREE.Group(); grp.add(mesh);
+                const lMat = new THREE.MeshBasicMaterial({color:0xffffff});
+                const l1 = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.1, CONFIG.gridSize*0.8), lMat); l1.position.set(-CONFIG.gridSize*0.4,0.1,0);
+                const l2 = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.1, CONFIG.gridSize*0.8), lMat); l2.position.set(CONFIG.gridSize*0.4,0.1,0);
+                grp.add(l1,l2); grp.position.set(x * CONFIG.gridSize + CONFIG.gridSize/2, 0, y * CONFIG.gridSize + CONFIG.gridSize/2);
+                mesh.position.set(0,0.1,0); return grp;
+            }
+            if (type === 'entry' || type === 'exit') {
+                const grp = new THREE.Group(); grp.add(mesh);
+                const arr = new THREE.Mesh(new THREE.ConeGeometry(2, 4, 3).rotateX(Math.PI/2), new THREE.MeshBasicMaterial({color: type === 'entry' ? 0x00ffaa : 0xff0055}));
+                arr.position.set(0, 0.3, 0); if (type==='exit') arr.rotation.y = Math.PI;
+                grp.add(arr); grp.position.set(x * CONFIG.gridSize + CONFIG.gridSize/2, 0, y * CONFIG.gridSize + CONFIG.gridSize/2);
+                mesh.position.set(0,0.1,0); return grp;
+            }
+            
+            return mesh;
+        }
+
+        // --- PATHFINDING ---
+        function calcPath(sx, sy, gx, gy) {
+            const startId = `${sx},${sy}`; const goalId = `${gx},${gy}`;
+            if (!MapGrid.has(startId) || !MapGrid.has(goalId)) return null;
+            const open = new Set([startId]); const cameFrom = new Map();
+            const gScore = new Map(); gScore.set(startId, 0); const fScore = new Map(); fScore.set(startId, Math.abs(sx-gx)+Math.abs(sy-gy));
+            while(open.size > 0) {
+                let curr = null; let lowest = Infinity;
+                for (let id of open) { if(fScore.get(id) < lowest) { lowest = fScore.get(id); curr = id; } }
+                if (curr === goalId) {
+                    const p = []; let c = curr;
+                    while(cameFrom.has(c)) { p.unshift({x: MapGrid.get(c).x, y: MapGrid.get(c).y}); c = cameFrom.get(c); }
+                    return p;
+                }
+                open.delete(curr); const cell = MapGrid.get(curr);
+                for (let off of [[0,1],[1,0],[0,-1],[-1,0]]) {
+                    const nId = `${cell.x+off[0]},${cell.y+off[1]}`;
+                    if(MapGrid.has(nId)) {
+                        const tg = gScore.get(curr) + 1;
+                        if (!gScore.has(nId) || tg < gScore.get(nId)) {
+                            cameFrom.set(nId, curr); gScore.set(nId, tg); fScore.set(nId, tg+Math.abs(cell.x+off[0]-gx)+Math.abs(cell.y+off[1]-gy)); open.add(nId);
+                        }
+                    }
+                }
+            } return null;
+        }
+        function findRandomCell(type) {
+            const opts = Array.from(MapGrid.values()).filter(c => c.type === type);
+            return opts.length > 0 ? opts[Math.floor(Math.random()*opts.length)] : null;
+        }
+
+        // --- INTERACTION ---
+        let selectionVisualGroup = new THREE.Group();
+        scene.add(selectionVisualGroup);
+        let activeSelectionTemp = new Set();
+        let selectStartGrid = null;
+
+        function updateSelectionVisuals() {
+            selectionVisualGroup.clear();
+            const allSelected = new Set(STATE.selectedArea);
+            if (STATE.currentTool === 'select' && isPointerDown && selectStartGrid) {
+                // Overlay activeSelectionTemp based on intent
+                activeSelectionTemp.forEach(id => {
+                    if (STATE.selectIntent === 'add') allSelected.add(id);
+                    else allSelected.delete(id);
+                });
+            }
+            allSelected.forEach(id => {
+                const parts = id.split(',');
+                const x = parseInt(parts[0]), y = parseInt(parts[1]);
+                const plane = new THREE.Mesh(new THREE.PlaneGeometry(CONFIG.gridSize, CONFIG.gridSize).rotateX(-Math.PI/2), new THREE.MeshBasicMaterial({color: 0x00ffff, transparent: true, opacity: 0.3, depthTest: false}));
+                plane.position.set(x * CONFIG.gridSize + CONFIG.gridSize/2, 0.6, y * CONFIG.gridSize + CONFIG.gridSize/2);
+                selectionVisualGroup.add(plane);
+            });
+        }
+
+        function onPointerMove(e) {
+            mouse.x = (e.clientX / window.innerWidth) * 2 - 1; mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+            if (STATE.mode === 'build') {
+                raycaster.setFromCamera(mouse, camera);
+                const intersects = raycaster.intersectObject(rayPlane);
+                if (intersects.length > 0) {
+                    gridX = Math.floor(intersects[0].point.x / CONFIG.gridSize); gridY = Math.floor(intersects[0].point.z / CONFIG.gridSize);
+                    placementCursor.position.set(gridX * CONFIG.gridSize + CONFIG.gridSize/2, 0.5, gridY * CONFIG.gridSize + CONFIG.gridSize/2);
+                    
+                    if (STATE.currentTool === 'select' && isPointerDown && selectStartGrid) {
+                        activeSelectionTemp.clear();
+                        let minX = Math.min(selectStartGrid.x, gridX);
+                        let maxX = Math.max(selectStartGrid.x, gridX);
+                        let minY = Math.min(selectStartGrid.y, gridY);
+                        let maxY = Math.max(selectStartGrid.y, gridY);
+                        for(let x=minX; x<=maxX; x++) {
+                            for(let y=minY; y<=maxY; y++) {
+                                activeSelectionTemp.add(`${x},${y}`);
+                            }
+                        }
+                        updateSelectionVisuals();
+                    }
+                }
+            }
+        }
+
+        function onPointerDown(e) {
+            if (e.target.closest('.glass-panel')) return; // Ignore pure UI clicks
+            isPointerDown = true;
+            pointerDownPos = {x: e.clientX, y: e.clientY};
+
+            if (STATE.mode === 'build' && STATE.currentTool === 'select') {
+                controls.enabled = false;
+                STATE.selectIntent = e.button === 2 ? 'remove' : 'add';
+                selectStartGrid = {x: gridX, y: gridY};
+                activeSelectionTemp.clear();
+            }
+        }
+
+        function onPointerUp(e) {
+            isPointerDown = false;
+            
+            if (STATE.mode === 'build' && STATE.currentTool === 'select') {
+                controls.enabled = true;
+                if (selectStartGrid) {
+                    activeSelectionTemp.forEach(id => {
+                        if (STATE.selectIntent === 'add') STATE.selectedArea.add(id);
+                        else STATE.selectedArea.delete(id);
+                    });
+                    activeSelectionTemp.clear();
+                    selectStartGrid = null;
+                    updateSelectionVisuals();
+                }
+                return;
+            }
+
+            if (!pointerDownPos) return;
+            const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+            pointerDownPos = null;
+            if (dist > 5) return; // Ignore drags
+
+            if (STATE.mode === 'build') {
+                place(); // single place
+            } else if (STATE.mode === 'sim') {
+                raycaster.setFromCamera(mouse, STATE.activeCamera === 'cctv' ? cctvCamera : camera);
+                const inters = []; scene.traverse(c => { if(c.userData && c.userData.isInteractable) inters.push(c); });
+                const hits = raycaster.intersectObjects(inters, false);
+                selectObj(hits.length > 0 ? hits[0].object.userData.ref : null);
+            }
+        }
+
+        function place() {
+            const id = `${gridX},${gridY}`;
+            
+            if (STATE.currentTool === 'delete') {
+                if(MapGrid.has(id)) {
+                    const c = MapGrid.get(id); if(c.mesh) scene.remove(c.mesh); MapGrid.delete(id);
+                }
+                const objs = [...Vehicles, ...Barriers, ...Ticketeras, ...Sensors];
+                objs.forEach(o => { if(o.x === gridX && o.y === gridY) o.destroy(); });
+                return;
+            }
+
+            if (STATE.currentTool === 'vehicle') { new Vehicle(gridX, gridY); return; }
+            if (STATE.currentTool === 'barrier') { new BarrierObj(gridX, gridY); return; }
+            if (STATE.currentTool === 'ticket') { new TicketMachineObj(gridX, gridY); return; }
+            if (STATE.currentTool === 'sensorA') { new SensorObj(gridX, gridY, true); return; }
+            if (STATE.currentTool === 'sensorB') { new SensorObj(gridX, gridY, false); return; }
+
+            // Road / Parking / Entry / Exit
+            if(MapGrid.has(id)) scene.remove(MapGrid.get(id).mesh);
+            const cell = new Cell(gridX, gridY, STATE.currentTool);
+            cell.mesh = createFloorMesh(gridX, gridY, STATE.currentTool);
+            scene.add(cell.mesh); MapGrid.set(id, cell);
+            log(`Construido [${STATE.currentTool}]`);
+        }
+
+        let _lastSelectedRef = null;
+        function selectObj(ref) {
+            STATE.selectedObject = ref;
+            DOM.inspector.classList.toggle('active', !!ref);
+            
+            if(ref) {
+                selectionBox.setFromObject(ref.group);
+                selectionBox.visible = true;
+                transformControl.attach(ref.group);
+                
+                document.getElementById('barrier-controls').style.display = (ref instanceof BarrierObj) ? 'flex' : 'none';
+                const isSensor = ref instanceof SensorObj;
+                document.getElementById('sensor-link-section').style.display = isSensor ? 'block' : 'none';
+
+                let t = "OBJETO"; let v = "--";
+                if(ref instanceof BarrierObj) { t = "BARRERA"; v = ref.isOpen ? "ABIERTA" : "CERRADA"; }
+                if(ref instanceof TicketMachineObj) { t = "TICKETERA"; v = ref.active ? "TRAMITANDO" : "LIBRE"; }
+                if(isSensor) { t = "SENSOR " + (ref.isA ? 'A' : 'B'); v = ref.active ? "DETECTADO" : "INACTIVO"; }
+                if(ref instanceof Vehicle) { t = "VEHÍCULO"; v = ref.state; }
+                document.getElementById('inst-title').innerText = t;
+                document.getElementById('inst-val').innerText = v;
+                const p = ref.group.position;
+                document.getElementById('inst-pos').innerText = `${p.x.toFixed(0)}, ${p.z.toFixed(0)}`;
+                
+                if (_lastSelectedRef !== ref) {
+                    document.getElementById('inst-note').value = ref.note || '';
+                    _lastSelectedRef = ref;
+                    // Populate device link dropdown for sensors
+                    if (isSensor) {
+                        const sel = document.getElementById('link-device'); sel.innerHTML = '<option value="">— Ninguno —</option>';
+                        Barriers.forEach(b => { const o = document.createElement('option'); o.value = b._uid; o.textContent = `Barrera [${b.x},${b.y}]${b.note?' ('+b.note+')':''}`;sel.appendChild(o); });
+                        Ticketeras.forEach(t => { const o = document.createElement('option'); o.value = t._uid; o.textContent = `Ticketera [${t.x},${t.y}]${t.note?' ('+t.note+')':''}`;sel.appendChild(o); });
+                        sel.value = ref.linkedDeviceId || '';
+                        document.getElementById('link-rule').value = ref.rule || 'open';
+                    }
+                }
+            } else {
+                selectionBox.visible = false;
+                transformControl.detach();
+                _lastSelectedRef = null;
+            }
+        }
+
+        // --- LOOP ---
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.update(); placementCursor.rotation.z += 0.05;
+
+            // Global Sensors Logic (Sandbox) — now uses linked rules
+            let anyGlobalA = false; let anyGlobalB = false; let anyGlobalBarr = false;
+
+            for (let s of Sensors) {
+                let carOver = false;
+                for (let v of Vehicles) { if (v.wPos.distanceTo(s.wPos) < CONFIG.gridSize * 0.6) carOver = true; }
+                const wasActive = s.active;
+                s.active = carOver; s.update();
+                if(s.active && s.isA) anyGlobalA = true;
+                if(s.active && !s.isA) anyGlobalB = true;
+
+                // Fire linked rule on rising edge (just became active)
+                if (s.active && !wasActive && s.linkedDeviceId) {
+                    const dev = [...Barriers, ...Ticketeras].find(d => d._uid === s.linkedDeviceId);
+                    if (dev && dev instanceof BarrierObj) {
+                        if (s.rule === 'open') dev.open();
+                        else if (s.rule === 'close') dev.close();
+                        else if (s.rule === 'toggle') dev.isOpen ? dev.close() : dev.open();
+                    }
+                }
+            }
+
+            for (let b of Barriers) { 
+                b.update(); 
+                if(!b.isOpen) anyGlobalBarr = true; // For HUD, yellow if any is blocking
+            }
+
+            if (STATE.mode === 'sim') {
+                if (STATE.autoTraffic) {
+                    STATE.spawnTimer -= STATE.timeScale;
+                    if (STATE.spawnTimer <= 0) {
+                        STATE.spawnTimer = 60 + Math.random() * 60; // Spawn interval
+                        const entries = Array.from(MapGrid.values()).filter(c => c.type === 'entry');
+                        if (entries.length > 0) {
+                            const ent = entries[Math.floor(Math.random() * entries.length)];
+                            const occ = Vehicles.some(v => Math.hypot(v.x - ent.x, v.y - ent.y) < 1);
+                            if (!occ) {
+                                let v = new Vehicle(ent.x, ent.y); v.intent = 'park';
+                            }
+                        }
+                    }
+                }
+
+                ([...Vehicles]).forEach(v => v.update()); // use copy to prevent skipping elements if destroyed
+                
+                // HUD update
+                DOM.ledA.classList.toggle('active', anyGlobalA);
+                DOM.ledB.classList.toggle('active-b', anyGlobalB);
+                DOM.ledBarr.style.background = anyGlobalBarr ? '#ef4444' : '#10b981';
+            }
+
+            if (STATE.selectedObject) {
+                selectObj(STATE.selectedObject); // refresh UI values
+                selectionBox.update(); // Keep highlight box synced to bounds
+            }
+
+            renderer.render(scene, STATE.activeCamera === 'cctv' ? cctvCamera : camera);
+        }
+
+        // --- GLOBAL BINDINGS ---
+        window.addEventListener('resize', () => { camera.aspect = window.innerWidth/window.innerHeight; camera.updateProjectionMatrix(); renderer.setSize(window.innerWidth, window.innerHeight); });
+        renderer.domElement.addEventListener('pointermove', onPointerMove);
+        renderer.domElement.addEventListener('pointerdown', onPointerDown);
+        renderer.domElement.addEventListener('pointerup', onPointerUp);
+
+        DOM.toolBtns.forEach(b => b.addEventListener('click', () => {
+            DOM.toolBtns.forEach(x => x.classList.remove('active')); b.classList.add('active'); STATE.currentTool = b.dataset.tool;
+            if (STATE.selectedArea.size > 0 && STATE.currentTool !== 'select') {
+                const prevGridX = gridX; const prevGridY = gridY;
+                STATE.selectedArea.forEach(id => {
+                    const parts = id.split(','); gridX = parseInt(parts[0]); gridY = parseInt(parts[1]);
+                    place();
+                });
+                gridX = prevGridX; gridY = prevGridY;
+                STATE.selectedArea.clear(); updateSelectionVisuals();
+            }
+        }));
+
+        DOM.btnBuild.addEventListener('click', () => {
+            STATE.mode = 'build'; DOM.btnBuild.classList.add('active'); DOM.btnSim.classList.remove('active');
+            DOM.toolbar.classList.remove('hidden'); DOM.simPanel.classList.remove('active'); selectObj(null);
+            placementCursor.visible = true; transformControl.enabled = false; log('Modo Construcción');
+        });
+
+        DOM.btnSim.addEventListener('click', () => {
+            STATE.mode = 'sim'; DOM.btnSim.classList.add('active'); DOM.btnBuild.classList.remove('active');
+            DOM.toolbar.classList.add('hidden'); DOM.simPanel.classList.add('active'); placementCursor.visible = false;
+            transformControl.enabled = true; log('Sistema ONLINE. Usa el Panel SIM.');
+        });
+
+        // --- SAVE / LOAD ---
+        function clearAll() {
+            selectObj(null);
+            [...Vehicles].forEach(v => v.destroy()); [...Barriers].forEach(b => b.destroy());
+            [...Ticketeras].forEach(t => t.destroy()); [...Sensors].forEach(s => s.destroy());
+            for (let [id, c] of MapGrid) { if(c.mesh) scene.remove(c.mesh); } MapGrid.clear();
+        }
+
+        function loadSandboxData(data) {
+            clearAll();
+            if (!data) return;
+            for (let g of (data.grid||[])) { const c = new Cell(g.x, g.y, g.type); c.mesh = createFloorMesh(g.x, g.y, g.type); scene.add(c.mesh); MapGrid.set(c.id, c); }
+            for (let b of (data.barriers||[])) { const obj = new BarrierObj(b.x, b.y, b.rotY||0); obj.note = b.note||''; if(b.px!=null){ obj.group.position.x=b.px; obj.group.position.z=b.pz; } }
+            for (let t of (data.tickets||[])) { const obj = new TicketMachineObj(t.x, t.y, t.rotY||0); obj.note = t.note||''; if(t.px!=null){ obj.group.position.x=t.px; obj.group.position.z=t.pz; } }
+            for (let s of (data.sensors||[])) { const obj = new SensorObj(s.x, s.y, s.isA, s.rotY||0); obj.note = s.note||''; obj.linkedDeviceId = s.linkedDeviceId||null; obj.rule = s.rule||'open'; if(s.px!=null){ obj.group.position.x=s.px; obj.group.position.z=s.pz; } }
+            for (let v of (data.vehicles||[])) { const obj = new Vehicle(v.x, v.y, v.rotY||0); obj.note = v.note||''; if(v.px!=null){ obj.group.position.x=v.px; obj.group.position.z=v.pz; obj.wPos.set(v.px, 0, v.pz); } }
+        }
+
+        function serializeFullProject() {
+            PROJECT.sandboxes[PROJECT.activeSandboxIndex].data = serializeSandboxState();
+            PROJECT.sandboxes[PROJECT.activeSandboxIndex].modifiedAt = new Date().toISOString();
+            return {
+                version: 5,
+                name: PROJECT.name,
+                activeSandboxIndex: PROJECT.activeSandboxIndex,
+                sandboxes: PROJECT.sandboxes.map(sb => ({ name: sb.name, data: sb.data, createdAt: sb.createdAt, modifiedAt: sb.modifiedAt }))
+            };
+        }
+
+        function loadFullProject(proj) {
+            if (proj.version <= 3 || !proj.sandboxes) {
+                PROJECT.name = proj.name || 'Imported';
+                PROJECT.sandboxes = [{ name: 'Sandbox 1', data: proj, createdAt: new Date().toISOString(), modifiedAt: new Date().toISOString() }];
+                PROJECT.activeSandboxIndex = 0;
+            } else {
+                PROJECT.name = proj.name || 'Proyecto';
+                PROJECT.sandboxes = proj.sandboxes.map(sb => ({ ...sb, createdAt: sb.createdAt || new Date().toISOString(), modifiedAt: sb.modifiedAt || new Date().toISOString() }));
+                PROJECT.activeSandboxIndex = proj.activeSandboxIndex || 0;
+            }
+            document.getElementById('project-name').value = PROJECT.name;
+            refreshSandboxDropdown();
+            loadSandboxData(PROJECT.sandboxes[PROJECT.activeSandboxIndex].data);
+            log(`Proyecto "${PROJECT.name}" cargado — ${PROJECT.sandboxes.length} sandbox(es)`, 'sys');
+        }
+
+        window.APP = {
+            generateSmartParking: () => {
+                const amount = parseInt(document.getElementById('smart-park-amount').value) || 0;
+                if (amount <= 0) return;
+                
+                let roads = Array.from(MapGrid.values()).filter(c => c.type === 'road');
+                if (roads.length === 0) { log("Requiere al menos 1 canal construido.", "warn"); return; }
+                
+                let placed = 0; let dirs = [[0,1], [0,-1], [1,0], [-1,0]];
+                roads = roads.sort(() => 0.5 - Math.random());
+                
+                for(let road of roads) {
+                    for(let dir of dirs) {
+                         let rx = road.x + dir[0]; let ry = road.y + dir[1];
+                         if (!MapGrid.has(`${rx},${ry}`)) {
+                             let ortho = [dir[1], dir[0]];
+                             let lineCells = [{x: rx, y: ry}];
+                             for (let sign of [1, -1]) {
+                                 for(let step=1; step<amount; step++) {
+                                     let nx = rx + ortho[0]*step*sign; let ny = ry + ortho[1]*step*sign;
+                                     if (!MapGrid.has(`${nx},${ny}`) && MapGrid.has(`${nx - dir[0]},${ny - dir[1]}`) && MapGrid.get(`${nx - dir[0]},${ny - dir[1]}`).type === 'road') {
+                                         lineCells.push({x: nx, y: ny});
+                                     } else { break; }
+                                 }
+                             }
+                             
+                             for(let i=0; i<lineCells.length && placed < amount; i++) {
+                                 let p = lineCells[i];
+                                 if(!MapGrid.has(`${p.x},${p.y}`)) {
+                                     const cell = new Cell(p.x, p.y, 'parking');
+                                     cell.mesh = createFloorMesh(p.x, p.y, 'parking');
+                                     scene.add(cell.mesh); MapGrid.set(`${p.x},${p.y}`, cell);
+                                     placed++;
+                                 }
+                             }
+                             if(placed >= amount) { log(`Agregados ${placed} puestos inteligentes.`, 'success'); return; }
+                         }
+                    }
+                }
+                log(`Solo se colcocaron ${placed} puestos. Construye más canales.`, "warn");
+            },
+            forceBarrier: (open) => { if(STATE.selectedObject instanceof BarrierObj) open ? STATE.selectedObject.open() : STATE.selectedObject.close(); },
+            deleteSelected: () => { if(STATE.selectedObject) { STATE.selectedObject.destroy(); selectObj(null); } },
+            spawnCar: () => { 
+                const entries = Array.from(MapGrid.values()).filter(c=>c.type==='entry'); 
+                if(entries.length){ 
+                    const r = entries[Math.floor(Math.random()*entries.length)]; let v = new Vehicle(r.x, r.y); v.intent = 'park';
+                } else {
+                    const roads = Array.from(MapGrid.values()).filter(c=>c.type==='road');
+                    if (roads.length) { const r = roads[Math.floor(Math.random()*roads.length)]; new Vehicle(r.x, r.y); }
+                    else { log('No hay carreteras ni entradas para generar vehículo', 'warn'); } 
+                }
+            },
+            toggleAuto: () => { 
+                STATE.autoTraffic = !STATE.autoTraffic; 
+                document.getElementById('btn-auto-traffic').innerText = `⏯️ Auto: ${STATE.autoTraffic ? 'ON' : 'OFF'}`;
+                log(`Tráfico Automático: ${STATE.autoTraffic?'HABILITADO':'DESHABILITADO'}`, 'sys');
+                // No need to forcefully map IDLE -> PATHING immediately here, V3 logic loop handles it
+            },
+            resetSim: () => { [...Vehicles].forEach(v => v.destroy()); log('Vehículos limpiados.'); },
+            setCamera: (mode) => {
+                STATE.activeCamera = mode;
+                if(mode === 'cctv') {
+                    let minX = 0, maxX = 200, minZ = 0, maxZ = 200;
+                    if(MapGrid.size > 0) {
+                        minX = Infinity; maxX = -Infinity; minZ = Infinity; maxZ = -Infinity;
+                        for(let c of MapGrid.values()) {
+                            if(c.x * 10 < minX) minX = c.x * 10; if(c.x * 10 > maxX) maxX = c.x * 10;
+                            if(c.y * 10 < minZ) minZ = c.y * 10; if(c.y * 10 > maxZ) maxZ = c.y * 10;
+                        }
+                    }
+                    const cx = (minX + maxX) / 2; const cz = (minZ + maxZ) / 2;
+                    cctvCamera.position.set(cx, 200, cz);
+                    cctvCamera.lookAt(cx, 0, cz);
+                    cctvCamera.left = -((maxX - minX)/2 + 20); cctvCamera.right = (maxX - minX)/2 + 20;
+                    cctvCamera.top = (maxZ - minZ)/2 + 20; cctvCamera.bottom = -((maxZ - minZ)/2 + 20);
+                    cctvCamera.updateProjectionMatrix();
+                }
+                log(`Cámara cambiada a: ${mode.toUpperCase()}`);
+            },
+            setTransformMode: (mode) => {
+                transformControl.setMode(mode);
+                document.querySelectorAll('#transform-btns .sys-btn').forEach(b => b.classList.remove('active-mode'));
+                event.target.classList.add('active-mode');
+            },
+            rotateSelected90: () => {
+                if(STATE.selectedObject) {
+                    STATE.selectedObject.group.rotation.y += Math.PI / 2;
+                    log('Objeto rotado 90°');
+                }
+            },
+            updateNote: (val) => { if(STATE.selectedObject) STATE.selectedObject.note = val; },
+            linkSensorToDevice: (uid) => { if(STATE.selectedObject instanceof SensorObj) { STATE.selectedObject.linkedDeviceId = uid || null; log(uid ? 'Sensor vinculado a dispositivo' : 'Sensor desvinculado', 'sys'); } },
+            setSensorRule: (rule) => { if(STATE.selectedObject instanceof SensorObj) { STATE.selectedObject.rule = rule; log(`Regla del sensor: ${rule}`, 'sys'); } },
+            setProjectName: (name) => { PROJECT.name = name; document.title = `parking.OS — ${name}`; },
+            toggleSandboxMenu: () => { document.getElementById('sandbox-dropdown').classList.toggle('open'); },
+            addSandbox: () => {
+                PROJECT.sandboxes[PROJECT.activeSandboxIndex].data = serializeSandboxState();
+                PROJECT.sandboxes[PROJECT.activeSandboxIndex].modifiedAt = new Date().toISOString();
+                const idx = PROJECT.sandboxes.length;
+                const name = prompt('Nombre del nuevo sandbox:', `Sandbox ${idx + 1}`);
+                if (!name) return;
+                PROJECT.sandboxes.push({ name, data: null, createdAt: new Date().toISOString(), modifiedAt: new Date().toISOString() });
+                PROJECT.activeSandboxIndex = idx;
+                refreshSandboxDropdown(); clearAll();
+                log(`Sandbox "${name}" creado`, 'sys');
+            },
+            renameSandbox: (idx) => {
+                const sb = PROJECT.sandboxes[idx];
+                const name = prompt('Nuevo nombre:', sb.name); if(!name) return;
+                sb.name = name; sb.modifiedAt = new Date().toISOString();
+                refreshSandboxDropdown(); log(`Sandbox renombrado a "${name}"`, 'sys');
+            },
+            deleteSandbox: (idx) => {
+                if(PROJECT.sandboxes.length <= 1) { log('No puedes eliminar el último sandbox', 'warn'); return; }
+                if(!confirm(`¿Eliminar sandbox "${PROJECT.sandboxes[idx].name}"?`)) return;
+                PROJECT.sandboxes.splice(idx, 1);
+                if(PROJECT.activeSandboxIndex >= PROJECT.sandboxes.length) PROJECT.activeSandboxIndex = PROJECT.sandboxes.length - 1;
+                if(PROJECT.activeSandboxIndex === idx || idx < PROJECT.activeSandboxIndex) { PROJECT.activeSandboxIndex = Math.max(0, PROJECT.activeSandboxIndex); }
+                refreshSandboxDropdown(); loadSandboxData(PROJECT.sandboxes[PROJECT.activeSandboxIndex].data);
+                log('Sandbox eliminado', 'sys');
+            },
+            switchSandbox: (idx) => {
+                idx = parseInt(idx);
+                if (idx === PROJECT.activeSandboxIndex) return;
+                PROJECT.sandboxes[PROJECT.activeSandboxIndex].data = serializeSandboxState();
+                PROJECT.sandboxes[PROJECT.activeSandboxIndex].modifiedAt = new Date().toISOString();
+                PROJECT.activeSandboxIndex = idx;
+                loadSandboxData(PROJECT.sandboxes[idx].data);
+                refreshSandboxDropdown();
+                log(`Cambiado a sandbox: ${PROJECT.sandboxes[idx].name}`, 'sys');
+            },
+            saveProject: () => {
+                const json = JSON.stringify(serializeFullProject(), null, 2);
+                const blob = new Blob([json], {type: 'application/json'});
+                const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+                const safeName = PROJECT.name.replace(/[^a-zA-Z0-9_\- ]/g, '').replace(/\s+/g, '_');
+                a.download = safeName + '_' + new Date().toISOString().slice(0,10) + '.json';
+                a.click(); URL.revokeObjectURL(a.href);
+                log('Proyecto guardado como JSON', 'sys');
+            },
+            loadProject: (evt) => {
+                const file = evt.target.files[0]; if(!file) return;
+                const reader = new FileReader();
+                reader.onload = (e) => { try { loadFullProject(JSON.parse(e.target.result)); } catch(err) { log('Error cargando: ' + err.message, 'warn'); } };
+                reader.readAsText(file);
+                evt.target.value = '';
+            }
+        };
+
+        document.getElementById('sim-speed').addEventListener('input', (e) => {
+            STATE.timeScale = parseFloat(e.target.value);
+        });
+        document.getElementById('sim-park-time').addEventListener('input', (e) => {
+            STATE.maxParkTime = parseInt(e.target.value);
+        });
+
+        // R key to toggle rotate mode, Escape to deselect, click outside dropdown to close
+        window.addEventListener('keydown', (e) => {
+            if(e.key === 'r' || e.key === 'R') { if(STATE.selectedObject) { transformControl.setMode(transformControl.mode === 'rotate' ? 'translate' : 'rotate'); } }
+            if(e.key === 'Escape') { 
+                selectObj(null); document.getElementById('sandbox-dropdown').classList.remove('open');
+                if (STATE.currentTool === 'select') { STATE.selectedArea.clear(); updateSelectionVisuals(); }
+            }
+        });
+        window.addEventListener('contextmenu', e => { if (STATE.currentTool === 'select' && STATE.mode === 'build') e.preventDefault(); });
+        document.addEventListener('click', (e) => {
+            const dd = document.getElementById('sandbox-dropdown');
+            if (dd.classList.contains('open') && !e.target.closest('.project-info')) dd.classList.remove('open');
+        });
+
+        log('parking.OS EXTREME v2.0 Iniciado.'); animate();
+    </script>
+</body>
+</html>
