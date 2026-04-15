@@ -242,6 +242,7 @@
                 <div style="font-size:0.6rem; text-align:center; color:var(--text-muted); letter-spacing:1px; margin-bottom: 6px;">TIEMPO MÁX PARKING</div>
                 <button class="sys-btn" onclick="APP.spawnCar()" style="background:rgba(0,210,255,0.2);">🚘 Aparecer Vehículo</button>
                 <button class="sys-btn" id="btn-auto-traffic" onclick="APP.toggleAuto()" style="background:rgba(0,255,170,0.2); border-color:var(--success); color:var(--success);">⏯️ Auto: OFF</button>
+                <button class="sys-btn" id="btn-anticol" onclick="APP.toggleAntiCollision()" style="background:rgba(255,170,0,0.2); border-color:#ffaa00; color:#ffaa00;">🚫 Colisiones: ON</button>
                 <button class="sys-btn danger" onclick="APP.resetSim()">🔄 Limpiar</button>
                 <div class="sensor-panel">
                     <div class="sensor-item"><div class="sensor-light" id="hud-sensA"></div><span>LOOP A</span></div>
@@ -293,7 +294,7 @@
             }
         };
 
-        const STATE = { mode: 'build', currentTool: 'road', selectedObject: null, autoTraffic: false, timeScale: 1.0, activeCamera: 'orbit', maxParkTime: 60, spawnTimer: 0, selectedArea: new Set(), selectIntent: 'add' };
+        const STATE = { mode: 'build', currentTool: 'road', selectedObject: null, autoTraffic: false, antiCollision: true, timeScale: 1.0, activeCamera: 'orbit', maxParkTime: 60, spawnTimer: 0, selectedArea: new Set(), selectIntent: 'add' };
 
         // --- PROJECT / SANDBOX DATA ---
         const PROJECT = {
@@ -430,6 +431,7 @@
         class BarrierObj {
             constructor(x, y, rotY = 0) {
                 this.x = x; this.y = y; this.isOpen = false; this.angle = 0; this.note = ''; this._uid = Math.random().toString(36).substr(2,6);
+                this._lastOpener = null; this._autoCloseTimer = 0;
                 this.group = new THREE.Group(); this.group.position.set(x * CONFIG.gridSize + CONFIG.gridSize/2, 0, y * CONFIG.gridSize + CONFIG.gridSize/2);
                 this.group.rotation.y = rotY;
                 
@@ -443,9 +445,25 @@
                 this.group.add(house); markMeshesForInteraction(this.group, this);
                 scene.add(this.group); Barriers.push(this);
             }
-            open() { this.isOpen = true; log(`Barrera [${this.x},${this.y}] ABIERTA`); }
-            close() { this.isOpen = false; log(`Barrera [${this.x},${this.y}] CERRADA`); }
-            update() { this.angle += ((this.isOpen ? -Math.PI/2 : 0) - this.angle) * 0.1; this.pivot.rotation.z = this.angle; }
+            open(opener) { this.isOpen = true; this._lastOpener = opener || null; this._autoCloseTimer = 0; log(`Barrera [${this.x},${this.y}] ABIERTA`); }
+            close() { this.isOpen = false; this._lastOpener = null; this._autoCloseTimer = 0; log(`Barrera [${this.x},${this.y}] CERRADA`); }
+            update() {
+                this.angle += ((this.isOpen ? -Math.PI/2 : 0) - this.angle) * 0.1;
+                this.pivot.rotation.z = this.angle;
+                // Auto-close after opener has passed through
+                if (this.isOpen && this._lastOpener) {
+                    const dist = this.wPos.distanceTo(this._lastOpener.wPos);
+                    if (dist > CONFIG.gridSize * 1.5) {
+                        this._autoCloseTimer++;
+                        if (this._autoCloseTimer > 30) this.close();
+                    }
+                    // If opener was destroyed, close after short delay
+                    if (!Vehicles.includes(this._lastOpener)) {
+                        this._autoCloseTimer++;
+                        if (this._autoCloseTimer > 20) this.close();
+                    }
+                }
+            }
             destroy() { scene.remove(this.group); Barriers.splice(Barriers.indexOf(this), 1); if(STATE.selectedObject === this) selectObj(null); }
             get wPos() { return this.group.position; }
         }
@@ -524,36 +542,48 @@
             update() {
                 if (STATE.mode !== 'sim') return;
 
-                // SANDBOX PHYSICS / INTERACTION
+                // --- ANTI-COLLISION: check if another vehicle is ahead ---
+                let blockedByVehicle = false;
+                if (STATE.antiCollision && this.state === 'PATHING' && this.targetPos) {
+                    const moveDir = new THREE.Vector3().subVectors(this.targetPos, this.wPos).normalize();
+                    for (let other of Vehicles) {
+                        if (other === this) continue;
+                        const toOther = new THREE.Vector3().subVectors(other.wPos, this.wPos);
+                        const dist = toOther.length();
+                        if (dist < CONFIG.gridSize * 1.2 && dist > 0.1) {
+                            const dot = toOther.normalize().dot(moveDir);
+                            if (dot > 0.5) { blockedByVehicle = true; break; }
+                        }
+                    }
+                }
+
+                // --- BARRIER / TICKETERA QUEUING ---
                 let blockedByBarrier = null;
                 for (let b of Barriers) {
                     if (this.wPos.distanceTo(b.wPos) < CONFIG.gridSize * 0.8 && !b.isOpen) blockedByBarrier = b;
                 }
 
-                // Ticket machine interaction logic
                 if (this.state === 'PATHING' && blockedByBarrier) {
-                    // Try to find a nearby ticket machine
                     let nearTk = Ticketeras.find(t => this.wPos.distanceTo(t.wPos) < CONFIG.gridSize);
                     if (nearTk) {
                         this.state = 'TICKET_WAIT';
-                        this.waitForTicketTimer = 60; // frames
+                        this.waitForTicketTimer = 60;
                         nearTk.active = true;
                     } else {
-                        // Just stop if no ticket machine
                         this.state = 'STOPPED';
                     }
                 } else if (this.state === 'TICKET_WAIT') {
                     this.waitForTicketTimer--;
                     if (this.waitForTicketTimer <= 0) {
-                        // Open the barrier ahead
-                        if (blockedByBarrier) blockedByBarrier.open();
+                        if (blockedByBarrier) blockedByBarrier.open(this);
                         this.state = 'PATHING';
                     }
                 } else if (this.state === 'STOPPED' && !blockedByBarrier) {
-                    this.state = 'PATHING'; // path clear
+                    this.state = 'PATHING';
                 }
 
-                if (this.state === 'PATHING' && this.targetPos) {
+                // --- MOVEMENT (with anti-collision pause) ---
+                if (this.state === 'PATHING' && this.targetPos && !blockedByVehicle) {
                     const dir = new THREE.Vector3().subVectors(this.targetPos, this.wPos);
                     if (dir.length() < this.speed * STATE.timeScale) {
                         this.wPos.copy(this.targetPos); this.popNextTarget();
@@ -567,13 +597,13 @@
                 if (this.state === 'PARKED') {
                     this.parkTimer -= STATE.timeScale;
                     if (this.parkTimer <= 0) {
-                        this.state = 'IDLE'; // ready to move
+                        this.state = 'IDLE';
                         this.intent = 'exit';
                         this.parkingDest = null;
                     }
                 }
 
-                // Brain Auto V3 logic
+                // --- BRAIN AUTO V5 ---
                 if (STATE.autoTraffic && this.state === 'IDLE') {
                     if(Math.random() < 0.05) {
                         this.x = Math.floor(this.wPos.x / CONFIG.gridSize); this.y = Math.floor(this.wPos.z / CONFIG.gridSize);
@@ -581,27 +611,24 @@
                         const c = MapGrid.get(cId);
 
                         if (this.intent === 'exit' || (c && c.type === 'parking' && !this.intent)) {
-                            // Find exit
                             let exits = Array.from(MapGrid.values()).filter(cc => cc.type === 'exit');
                             if(exits.length > 0) {
                                 let tgt = exits[Math.floor(Math.random() * exits.length)];
-                                const p = calcPath(this.x, this.y, tgt.x, tgt.y);
+                                const p = calcPath(this.x, this.y, tgt.x, tgt.y, `${tgt.x},${tgt.y}`);
                                 if(p) { this.intent = 'exit'; this.setPath(p); }
                             } else {
-                                // wander if no exit
                                 const tgt = findRandomCell('road');
                                 if (tgt) { const p = calcPath(this.x, this.y, tgt.x, tgt.y); if(p) this.setPath(p); }
                             }
                         } else {
-                            // Find parking
                             let availableParkings = Array.from(MapGrid.values()).filter(cc => cc.type === 'parking');
                             availableParkings = availableParkings.filter(p => !Vehicles.some(v => v.parkingDest === p.id || (v.state === 'PARKED' && v.x === p.x && v.y === p.y)));
                             if (availableParkings.length > 0) {
                                 let tgt = availableParkings[Math.floor(Math.random() * availableParkings.length)];
-                                const p = calcPath(this.x, this.y, tgt.x, tgt.y); 
+                                const goalId = `${tgt.x},${tgt.y}`;
+                                const p = calcPath(this.x, this.y, tgt.x, tgt.y, goalId); 
                                 if (p) { this.intent = 'park'; this.parkingDest = tgt.id; this.setPath(p); }
                             } else {
-                                // wander if parking full
                                 const tgt = findRandomCell('road');
                                 if (tgt) { const p = calcPath(this.x, this.y, tgt.x, tgt.y); if(p) this.setPath(p); }
                             }
@@ -613,7 +640,8 @@
         }
 
         function createFloorMesh(x, y, type) {
-            const geo = new THREE.PlaneGeometry(CONFIG.gridSize * 0.95, CONFIG.gridSize * 0.95).rotateX(-Math.PI / 2);
+            const gs = CONFIG.gridSize;
+            const geo = new THREE.PlaneGeometry(gs * 0.95, gs * 0.95).rotateX(-Math.PI / 2);
             let col = CONFIG.colors.road, rough = 0.8, emissive = CONFIG.colors.brand, emInt = 0.1;
             if (type === 'parking') { col = CONFIG.colors.parking; emInt = 0; }
             if (type === 'entry') { col = CONFIG.colors.entry; emissive = 0x00ffaa; emInt = 0.2; }
@@ -621,30 +649,75 @@
             
             const mat = new THREE.MeshStandardMaterial({ color: col, roughness: rough, emissive: emissive, emissiveIntensity: emInt });
             const mesh = new THREE.Mesh(geo, mat);
-            mesh.position.set(x * CONFIG.gridSize + CONFIG.gridSize/2, 0.1, y * CONFIG.gridSize + CONFIG.gridSize/2);
+            mesh.position.set(x * gs + gs/2, 0.1, y * gs + gs/2);
             
-            // Add lines for parking
+            // Parking lines
             if (type === 'parking') {
                 const grp = new THREE.Group(); grp.add(mesh);
                 const lMat = new THREE.MeshBasicMaterial({color:0xffffff});
-                const l1 = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.1, CONFIG.gridSize*0.8), lMat); l1.position.set(-CONFIG.gridSize*0.4,0.1,0);
-                const l2 = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.1, CONFIG.gridSize*0.8), lMat); l2.position.set(CONFIG.gridSize*0.4,0.1,0);
-                grp.add(l1,l2); grp.position.set(x * CONFIG.gridSize + CONFIG.gridSize/2, 0, y * CONFIG.gridSize + CONFIG.gridSize/2);
+                const l1 = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.1, gs*0.8), lMat); l1.position.set(-gs*0.4,0.1,0);
+                const l2 = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.1, gs*0.8), lMat); l2.position.set(gs*0.4,0.1,0);
+                grp.add(l1,l2); grp.position.set(x * gs + gs/2, 0, y * gs + gs/2);
                 mesh.position.set(0,0.1,0); return grp;
             }
+            // Entry/Exit arrows
             if (type === 'entry' || type === 'exit') {
                 const grp = new THREE.Group(); grp.add(mesh);
                 const arr = new THREE.Mesh(new THREE.ConeGeometry(2, 4, 3).rotateX(Math.PI/2), new THREE.MeshBasicMaterial({color: type === 'entry' ? 0x00ffaa : 0xff0055}));
                 arr.position.set(0, 0.3, 0); if (type==='exit') arr.rotation.y = Math.PI;
-                grp.add(arr); grp.position.set(x * CONFIG.gridSize + CONFIG.gridSize/2, 0, y * CONFIG.gridSize + CONFIG.gridSize/2);
+                grp.add(arr); grp.position.set(x * gs + gs/2, 0, y * gs + gs/2);
                 mesh.position.set(0,0.1,0); return grp;
+            }
+            // Road markings
+            if (type === 'road') {
+                const grp = new THREE.Group(); grp.add(mesh);
+                const lineMat = new THREE.MeshBasicMaterial({color: 0xffcc00});
+                const borderMat = new THREE.MeshBasicMaterial({color: 0x556677});
+                const isRoad = (dx, dy) => { const c = MapGrid.get(`${x+dx},${y+dy}`); return c && (c.type === 'road' || c.type === 'entry' || c.type === 'exit'); };
+                const n = isRoad(0,-1), s = isRoad(0,1), e = isRoad(1,0), w = isRoad(-1,0);
+                const count = (n?1:0)+(s?1:0)+(e?1:0)+(w?1:0);
+                // Edge borders where there's no neighbor
+                const bh = 0.3, bw = 0.4;
+                if (!n) { const b = new THREE.Mesh(new THREE.BoxGeometry(gs*0.95, bh, bw), borderMat); b.position.set(0, 0.15, -gs*0.475); grp.add(b); }
+                if (!s) { const b = new THREE.Mesh(new THREE.BoxGeometry(gs*0.95, bh, bw), borderMat); b.position.set(0, 0.15, gs*0.475); grp.add(b); }
+                if (!e) { const b = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, gs*0.95), borderMat); b.position.set(gs*0.475, 0.15, 0); grp.add(b); }
+                if (!w) { const b = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, gs*0.95), borderMat); b.position.set(-gs*0.475, 0.15, 0); grp.add(b); }
+                // Center line for straights
+                if (count === 2 && n && s) {
+                    const cl = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.05, gs*0.6), lineMat); cl.position.set(0, 0.12, 0); grp.add(cl);
+                }
+                if (count === 2 && e && w) {
+                    const cl = new THREE.Mesh(new THREE.BoxGeometry(gs*0.6, 0.05, 0.3), lineMat); cl.position.set(0, 0.12, 0); grp.add(cl);
+                }
+                // Cross/T markings
+                if (count >= 3) {
+                    const cr = new THREE.Mesh(new THREE.BoxGeometry(1, 0.05, 1), lineMat); cr.position.set(0, 0.12, 0); grp.add(cr);
+                }
+                grp.position.set(x * gs + gs/2, 0, y * gs + gs/2);
+                mesh.position.set(0, 0.1, 0);
+                return grp;
             }
             
             return mesh;
         }
 
-        // --- PATHFINDING ---
-        function calcPath(sx, sy, gx, gy) {
+        // Rebuild markings for a cell and its neighbors
+        function refreshRoadMarkings(cx, cy) {
+            for (let dx = -1; dx <= 1; dx++) {
+                for (let dy = -1; dy <= 1; dy++) {
+                    const id = `${cx+dx},${cy+dy}`;
+                    const cell = MapGrid.get(id);
+                    if (cell && cell.type === 'road') {
+                        if (cell.mesh) scene.remove(cell.mesh);
+                        cell.mesh = createFloorMesh(cell.x, cell.y, 'road');
+                        scene.add(cell.mesh);
+                    }
+                }
+            }
+        }
+
+        // --- PATHFINDING (V5: parking cells are walls unless they are the goal) ---
+        function calcPath(sx, sy, gx, gy, allowedParkingId) {
             const startId = `${sx},${sy}`; const goalId = `${gx},${gy}`;
             if (!MapGrid.has(startId) || !MapGrid.has(goalId)) return null;
             const open = new Set([startId]); const cameFrom = new Map();
@@ -661,6 +734,9 @@
                 for (let off of [[0,1],[1,0],[0,-1],[-1,0]]) {
                     const nId = `${cell.x+off[0]},${cell.y+off[1]}`;
                     if(MapGrid.has(nId)) {
+                        const neighbor = MapGrid.get(nId);
+                        // V5: parking cells block transit unless they are the specific destination
+                        if (neighbor.type === 'parking' && nId !== allowedParkingId && nId !== startId) continue;
                         const tg = gScore.get(curr) + 1;
                         if (!gScore.has(nId) || tg < gScore.get(nId)) {
                             cameFrom.set(nId, curr); gScore.set(nId, tg); fScore.set(nId, tg+Math.abs(cell.x+off[0]-gx)+Math.abs(cell.y+off[1]-gy)); open.add(nId);
@@ -776,6 +852,7 @@
             if (STATE.currentTool === 'delete') {
                 if(MapGrid.has(id)) {
                     const c = MapGrid.get(id); if(c.mesh) scene.remove(c.mesh); MapGrid.delete(id);
+                    refreshRoadMarkings(gridX, gridY);
                 }
                 const objs = [...Vehicles, ...Barriers, ...Ticketeras, ...Sensors];
                 objs.forEach(o => { if(o.x === gridX && o.y === gridY) o.destroy(); });
@@ -793,6 +870,7 @@
             const cell = new Cell(gridX, gridY, STATE.currentTool);
             cell.mesh = createFloorMesh(gridX, gridY, STATE.currentTool);
             scene.add(cell.mesh); MapGrid.set(id, cell);
+            if (STATE.currentTool === 'road' || STATE.currentTool === 'entry' || STATE.currentTool === 'exit') refreshRoadMarkings(gridX, gridY);
             log(`Construido [${STATE.currentTool}]`);
         }
 
@@ -1037,6 +1115,11 @@
                 document.getElementById('btn-auto-traffic').innerText = `⏯️ Auto: ${STATE.autoTraffic ? 'ON' : 'OFF'}`;
                 log(`Tráfico Automático: ${STATE.autoTraffic?'HABILITADO':'DESHABILITADO'}`, 'sys');
                 // No need to forcefully map IDLE -> PATHING immediately here, V3 logic loop handles it
+            },
+            toggleAntiCollision: () => {
+                STATE.antiCollision = !STATE.antiCollision;
+                document.getElementById('btn-anticol').innerText = `🚫 Colisiones: ${STATE.antiCollision ? 'ON' : 'OFF'}`;
+                log(`Anti-Colisiones: ${STATE.antiCollision ? 'HABILITADO' : 'DESHABILITADO'}`, 'sys');
             },
             resetSim: () => { [...Vehicles].forEach(v => v.destroy()); log('Vehículos limpiados.'); },
             setCamera: (mode) => {
